@@ -1,0 +1,16 @@
+"""Advent of Code {year}, day {day}: {title}
+
+{url}
+"""
+
+
+def parse(data: str) -> list[str]:
+    return data.splitlines()
+
+
+def part1(data: str) -> int | str:
+    raise NotImplementedError
+
+
+def part2(data: str) -> int | str:
+    raise NotImplementedError
