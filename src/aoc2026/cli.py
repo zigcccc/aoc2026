@@ -59,26 +59,35 @@ def cmd_login(_: argparse.Namespace) -> None:
 
 
 def cmd_init(args: argparse.Namespace) -> None:
-    _setup_day(args.year, _resolve_day(args), args.part, wait=args.wait)
+    day = _resolve_day(args)
+    _setup_day(args.year, day, args.part, wait=args.wait, refresh=args.refresh_examples)
 
 
-def _setup_day(year: int, day: int, part: int, wait: bool) -> None:
-    result = init_day(get_user(), year, day, part, wait=wait)
+def _setup_day(year: int, day: int, part: int, wait: bool, refresh: bool = False) -> None:
+    result = init_day(get_user(), year, day, part, wait=wait, refresh_examples=refresh)
     rel = result.directory.relative_to(REPO_ROOT)
     print(f"Day {day} part {part} ready in {rel}/")
     if result.created_solution:
         print("  solution.py   stub created: write part1() / part2() there")
     print("  puzzle.md     the story")
     print("  input.txt     your input")
-    if not result.found_any:
-        print("  examples.toml no example found: add input/expected by hand")
-    for ex in result.added:
-        lines = len(ex.input.splitlines())
-        expected = repr(ex.expected) if ex.expected else "?? (fill in by hand)"
-        params = f", params {ex.params}" if ex.params else ""
-        print(f"  examples.toml part{part}: {lines}-line input, expected {expected}{params}")
-    if not result.added and result.found_any:
-        print(f"  examples.toml unchanged (part{part} examples already there)")
+    for p, added in result.added.items():
+        if not added:
+            print(f"  examples.toml part{p}: unchanged (these examples are already there)")
+        for ex in added:
+            lines = len(ex.input.splitlines())
+            expected = repr(ex.expected) if ex.expected else "?? (fill in by hand)"
+            params = f", params {ex.params}" if ex.params else ""
+            print(f"  examples.toml part{p}: {lines}-line input, expected {expected}{params}")
+    if not result.curated:
+        print(
+            f"\nWARNING: aocd has no curated examples for day {day} yet, so these are GUESSED.\n"
+            "Check every expected value in examples.toml against puzzle.md.\n"
+            "Curated examples usually ship in an aocd-example-parser release a few hours after\n"
+            "unlock. To switch to them later (this replaces examples.toml):\n"
+            "  uv lock --upgrade-package aocd-example-parser && uv sync\n"
+            f"  uv run advent init {day} --refresh-examples"
+        )
     print(f"\nTest with:  uv run pytest -k {day_name(day)}")
 
 
@@ -160,6 +169,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("init", "set up a day: solution stub, input, puzzle.md, examples")
     p.add_argument("-p", "--part", type=int, choices=[1, 2], default=1)
     p.add_argument("--wait", action="store_true", help="wait for the puzzle to unlock")
+    p.add_argument(
+        "--refresh-examples",
+        action="store_true",
+        help="rebuild examples.toml for every unlocked part (replaces hand edits)",
+    )
     p.set_defaults(func=cmd_init)
 
     p = add("run", "run your solution on your input")

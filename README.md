@@ -20,8 +20,17 @@ Solutions live in `src/aoc2026/days/dayNN/solution.py` as `part1(data: str)` / `
 
 ## Examples
 
-`examples.toml` is generated from the puzzle page but the parser is heuristic: if it picks the
-wrong example or number, fix it by hand. Add your own `[[part1]]` / `[[part2]]` cases there too.
+`examples.toml` comes from aocd's example parser, which uses locations written by hand for each
+puzzle. They ship in an `aocd-example-parser` release a few hours after unlock, so at unlock time
+`init` can only guess: it lists every example block, leaves the expected answers blank (skipped)
+unless there's a single obvious one, and prints a warning. Fill them in from `puzzle.md`, or later:
+
+```sh
+uv lock --upgrade-package aocd-example-parser && uv sync
+uv run advent init 3 --refresh-examples    # rebuilds examples.toml (replaces hand edits)
+```
+
+If an example still looks wrong, fix it by hand. Add your own `[[part1]]` / `[[part2]]` cases there too.
 When the example uses different settings than the real puzzle (a smaller grid, fewer steps), add
 `params = { steps = 10 }` and give the real value as a default: `def part1(data: str, steps: int = 1000)`.
 

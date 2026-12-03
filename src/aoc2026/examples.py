@@ -47,7 +47,9 @@ def load_examples(day: int) -> dict[int, list[Example]]:
     }
 
 
-def append_examples(day: int, part: int, new: list[Example]) -> list[Example]:
+def append_examples(
+    day: int, part: int, new: list[Example], note: str | None = None
+) -> list[Example]:
     """Append examples whose input isn't already listed for this part.
 
     Appends raw TOML text instead of rewriting the file, so hand edits and comments survive.
@@ -59,6 +61,8 @@ def append_examples(day: int, part: int, new: list[Example]) -> list[Example]:
     if not added:
         return []
     text = "\n".join(_example_toml(part, ex) for ex in added)
+    if note:
+        text = f"# {note}\n\n{text}"
     if path.is_file():
         existing = path.read_text(encoding="utf-8")
         separator = "" if existing.endswith("\n\n") else "\n"

@@ -1,16 +1,19 @@
 """Setting up a day: solution stub, input, puzzle text and examples."""
 
+import importlib.resources
+import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from aocd.examples import Example as AocdExample
+from aocd.examples import Page
 from aocd.models import Puzzle, User
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
-from aoc2026.examples import Example, append_examples
+from aoc2026.examples import EXAMPLES_FILE, Example, append_examples
 from aoc2026.paths import PACKAGE_DIR, day_dir
 
 TEMPLATE = PACKAGE_DIR / "template_solution.py.txt"
@@ -24,8 +27,8 @@ class ScaffoldError(Exception):
 class InitResult:
     directory: Path
     created_solution: bool
-    added: list[Example]
-    found_any: bool
+    curated: bool  # examples come from aocd's hand-curated locators, not a guess
+    added: dict[int, list[Example]] = field(default_factory=dict)
 
 
 def last_day(year: int) -> int:
@@ -73,19 +76,62 @@ def prose_to_markdown(puzzle: Puzzle, html: str) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def _examples_for_part(found: list[AocdExample], part: int) -> list[Example]:
+def is_curated(year: int, day: int) -> bool:
+    """Does the installed aocd-example-parser know where this puzzle's examples are?
+
+    Its "reference" parser relies on locators written by hand for each puzzle and shipped in a
+    release a few hours after unlock. Before that it guesses: first <pre> is the input, last
+    <code> is the answer, which is often wrong (2026 day 3 got "#####").
+    """
+    resource = importlib.resources.files("aocd_example_parser") / "examples.json"
+    return f"{year}/{day:02d}" in json.loads(resource.read_text(encoding="utf-8"))
+
+
+def _curated_examples(found: list[AocdExample], part: int) -> list[Example]:
     def answer(ex: AocdExample) -> str | None:
         return ex.answer_a if part == 1 else ex.answer_b
 
-    with_answers = [ex for ex in found if answer(ex)]
-    chosen = with_answers or found[:1]  # keep an input to fill in by hand if no answer was found
     return [
         Example(input=ex.input_data, expected=answer(ex) or "", params=dict(ex.extra or {}))
-        for ex in chosen
+        for ex in found
+        if answer(ex)
     ]
 
 
-def init_day(user: User, year: int, day: int, part: int, wait: bool = False) -> InitResult:
+def _plausible_answer(answer: str | None, blocks: list[str]) -> bool:
+    """AoC answers are a single token, never a line of an example grid."""
+    if not answer or any(ch.isspace() for ch in answer):
+        return False
+    return not any(answer in block.splitlines() for block in blocks)
+
+
+def _guessed_examples(page: Page, found: list[AocdExample], part: int) -> list[Example]:
+    """Every <pre> block of the part as an example, with blank (skipped) answers.
+
+    aocd's fallback pairs the first <pre> with the last <code>. That's only trusted when the part
+    has a single example block and the answer looks like one: with several blocks the last <code>
+    usually belongs to another example (2026 day 2), and answers written as words ("one square",
+    2026 day 3) can't be found at all. A blank answer is safer than a wrong one.
+    """
+    a_pre = [block.rstrip("\r\n") for block in page.a_pre]
+    b_pre = [block.rstrip("\r\n") for block in page.b_pre] if page.article_b else []
+    blocks = (b_pre or a_pre) if part == 2 else a_pre  # part 2 often reuses part 1's examples
+    guess = None
+    if len(blocks) == 1 and found and found[0].input_data == blocks[0]:
+        guess = found[0].answer_a if part == 1 else found[0].answer_b
+    if not _plausible_answer(guess, a_pre + b_pre):
+        guess = None
+    return [Example(input=block, expected=guess or "") for block in blocks]
+
+
+def init_day(
+    user: User,
+    year: int,
+    day: int,
+    part: int,
+    wait: bool = False,
+    refresh_examples: bool = False,
+) -> InitResult:
     puzzle = Puzzle(year=year, day=day, user=user)
     wait_for_unlock(puzzle, wait)
     if part == 2 and not puzzle.answered_a:
@@ -94,6 +140,7 @@ def init_day(user: User, year: int, day: int, part: int, wait: bool = False) -> 
     # First, so the page is fetched once (refetched if part 2 has just been unlocked) and
     # everything below reads aocd's cache.
     found = puzzle.examples
+    html = _prose_html(puzzle)
 
     directory = day_dir(day)
     directory.mkdir(parents=True, exist_ok=True)
@@ -112,10 +159,25 @@ def init_day(user: User, year: int, day: int, part: int, wait: bool = False) -> 
     if not input_file.exists():
         input_file.write_text(puzzle.input_data, encoding="utf-8")
 
-    (directory / "puzzle.md").write_text(
-        prose_to_markdown(puzzle, _prose_html(puzzle)), encoding="utf-8"
-    )
+    (directory / "puzzle.md").write_text(prose_to_markdown(puzzle, html), encoding="utf-8")
 
-    new = _examples_for_part(found, part) or [Example(input="", expected="")]
-    added = append_examples(day, part, new)
-    return InitResult(directory, created_solution, added, found_any=bool(found))
+    curated = is_curated(year, day)
+    page = Page.from_raw(html=html)
+    if refresh_examples:
+        (directory / EXAMPLES_FILE).unlink(missing_ok=True)
+        parts = [1, 2] if page.article_b else [1]
+    else:
+        parts = [part]
+
+    result = InitResult(directory, created_solution, curated)
+    for p in parts:
+        if curated:
+            new, note = _curated_examples(found, p), None
+        else:
+            new = _guessed_examples(page, found, p)
+            note = (
+                f"part{p}: GUESSED, aocd has no curated examples for this day yet. Check every "
+                "expected value against puzzle.md; blank ones are skipped."
+            )
+        result.added[p] = append_examples(day, p, new or [Example("", "")], note=note)
+    return result
