@@ -8,7 +8,7 @@ import pytest
 
 from aoc2026.examples import Example, load_answers, load_examples
 from aoc2026.paths import day_dir, day_name, existing_days
-from aoc2026.runner import read_input, solve
+from aoc2026.runner import accepted_params, get_solver, read_input, solve
 
 
 def _example_cases() -> list[object]:
@@ -39,7 +39,9 @@ def _solve(day: int, part: int, data: str, params: dict[str, object] | None = No
 def test_example(day: int, part: int, example: Example) -> None:
     if not example.expected:
         pytest.skip(f"no expected answer in {day_name(day)}/examples.toml")
-    assert _solve(day, part, example.input, example.params) == example.expected
+    unused = example.params.keys() - accepted_params(get_solver(day, part), example.params).keys()
+    hint = f"part{part}() ignored example params {sorted(unused)}" if unused else ""
+    assert _solve(day, part, example.input, example.params) == example.expected, hint
 
 
 @pytest.mark.parametrize(("day", "part", "answer"), _answer_cases())
